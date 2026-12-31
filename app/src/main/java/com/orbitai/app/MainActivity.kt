@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
@@ -1200,7 +1201,7 @@ private fun ProfileAccountScreen(
                     AccountSettingRow(
                         "Screen capture & OCR",
                         if (latestOcr.isBlank()) "Ready when requested" else "Latest result available",
-                        Icons.Filled.Devices,
+                        Icons.Filled.PhoneAndroid,
                         onCapture
                     )
                     HorizontalDivider()
