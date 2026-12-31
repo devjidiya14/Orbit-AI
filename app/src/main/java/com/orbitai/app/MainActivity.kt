@@ -1,7 +1,6 @@
 
 package com.orbitai.app
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -35,8 +33,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OrbitDashboard(onOpenMultiSpace: () -> Unit) {
+fun OrbitDashboard(
+    onOpenMultiSpace: () -> Unit
+) {
 
     var selectedGame by remember {
         mutableStateOf("Teen Patti Master")
@@ -47,10 +48,13 @@ fun OrbitDashboard(onOpenMultiSpace: () -> Unit) {
     }
 
     MaterialTheme {
+
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Orbit AI") }
+                    title = {
+                        Text("Orbit AI")
+                    }
                 )
             }
         ) { padding ->
@@ -60,6 +64,7 @@ fun OrbitDashboard(onOpenMultiSpace: () -> Unit) {
                     .fillMaxSize()
                     .padding(padding)
                     .padding(16.dp),
+
                 verticalArrangement =
                     Arrangement.spacedBy(16.dp)
             ) {
@@ -72,11 +77,14 @@ fun OrbitDashboard(onOpenMultiSpace: () -> Unit) {
                 }
 
                 item {
-                    Card {
+                    Card(
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Column(
                             modifier = Modifier.padding(16.dp)
                         ) {
                             Text("Selected Game")
+
                             Text(
                                 selectedGame,
                                 style = MaterialTheme.typography.titleLarge
@@ -94,7 +102,9 @@ fun OrbitDashboard(onOpenMultiSpace: () -> Unit) {
                 }
 
                 item {
-                    Card {
+                    Card(
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Column(
                             modifier = Modifier.padding(16.dp)
                         ) {
@@ -115,7 +125,9 @@ fun OrbitDashboard(onOpenMultiSpace: () -> Unit) {
                 }
 
                 item {
-                    Card {
+                    Card(
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Column(
                             modifier = Modifier.padding(16.dp)
                         ) {
@@ -147,7 +159,9 @@ fun OrbitDashboard(onOpenMultiSpace: () -> Unit) {
                 }
 
                 item {
-                    Card {
+                    Card(
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Column(
                             modifier = Modifier.padding(16.dp)
                         ) {
