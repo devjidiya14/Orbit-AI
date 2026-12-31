@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="orbit_accessibility_description">Orbit AI records foreground app changes for the selected automation profile. It does not read screen content.</string>
+    <string name="orbit_accessibility_description">Orbit AI performs only the actions that you configure and start, and records foreground app changes. It does not read screen content through Accessibility.</string>
 </resources>

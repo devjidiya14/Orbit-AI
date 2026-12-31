@@ -1,32 +1,51 @@
 package com.orbitai.app
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+data class ProfileAction(
+    val id: String = UUID.randomUUID().toString(),
+    val type: String,
+    val x: Int = 0,
+    val y: Int = 0,
+    val endX: Int = 0,
+    val endY: Int = 0,
+    val durationMs: Long = 120L
+)
+
 data class AutomationProfile(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val packageName: String,
-    val notes: String = ""
+    val notes: String = "",
+    val actions: List<ProfileAction> = emptyList()
 )
 
 private object ProfileStore {
@@ -43,12 +62,30 @@ private object ProfileStore {
             buildList {
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
+                    val actionArray = item.optJSONArray("actions") ?: JSONArray()
+                    val actions = buildList {
+                        for (j in 0 until actionArray.length()) {
+                            val a = actionArray.getJSONObject(j)
+                            add(
+                                ProfileAction(
+                                    id = a.optString("id", UUID.randomUUID().toString()),
+                                    type = a.optString("type", "Tap"),
+                                    x = a.optInt("x", 0),
+                                    y = a.optInt("y", 0),
+                                    endX = a.optInt("endX", 0),
+                                    endY = a.optInt("endY", 0),
+                                    durationMs = a.optLong("durationMs", 120L)
+                                )
+                            )
+                        }
+                    }
                     add(
                         AutomationProfile(
                             id = item.optString("id", UUID.randomUUID().toString()),
                             name = item.optString("name", "App profile"),
                             packageName = item.optString("packageName", ""),
-                            notes = item.optString("notes", "")
+                            notes = item.optString("notes", ""),
+                            actions = actions
                         )
                     )
                 }
@@ -60,13 +97,27 @@ private object ProfileStore {
 
     fun save(context: Context, profiles: List<AutomationProfile>) {
         val array = JSONArray()
-        profiles.forEach { profile ->
+        profiles.forEach { p ->
+            val actionArray = JSONArray()
+            p.actions.forEach { a ->
+                actionArray.put(
+                    JSONObject()
+                        .put("id", a.id)
+                        .put("type", a.type)
+                        .put("x", a.x)
+                        .put("y", a.y)
+                        .put("endX", a.endX)
+                        .put("endY", a.endY)
+                        .put("durationMs", a.durationMs)
+                )
+            }
             array.put(
                 JSONObject()
-                    .put("id", profile.id)
-                    .put("name", profile.name)
-                    .put("packageName", profile.packageName)
-                    .put("notes", profile.notes)
+                    .put("id", p.id)
+                    .put("name", p.name)
+                    .put("packageName", p.packageName)
+                    .put("notes", p.notes)
+                    .put("actions", actionArray)
             )
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -94,23 +145,25 @@ private object ProfileStore {
     fun lastPackage(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString("last_foreground_package", "") ?: ""
+
+    fun ocrText(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("last_ocr_text", "") ?: ""
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { OrbitProfilesApp() }
+        setContent { OrbitApp() }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OrbitProfilesApp() {
+private fun OrbitApp() {
     val context = LocalContext.current
     val profiles = remember {
-        mutableStateListOf<AutomationProfile>().apply {
-            addAll(ProfileStore.load(context))
-        }
+        mutableStateListOf<AutomationProfile>().apply { addAll(ProfileStore.load(context)) }
     }
     var selectedId by remember { mutableStateOf(ProfileStore.selected(context)) }
     var activeId by remember { mutableStateOf(ProfileStore.active(context)) }
@@ -119,15 +172,84 @@ private fun OrbitProfilesApp() {
     var editing by remember { mutableStateOf<AutomationProfile?>(null) }
     var accessibilityEnabled by remember { mutableStateOf(isOrbitAccessibilityEnabled(context)) }
     var foregroundPackage by remember { mutableStateOf(ProfileStore.lastPackage(context)) }
+    var latestOcr by remember { mutableStateOf(ProfileStore.ocrText(context)) }
+
+    val captureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            val serviceIntent = Intent(context, ScreenCaptureService::class.java)
+                .putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                .putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent)
+            } else {
+                context.startService(serviceIntent)
+            }
+            toast(context, "Screen capture approved. OCR is processing locally.")
+        } else {
+            toast(context, "Screen capture permission was not granted.")
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        toast(context, if (granted) "Notifications enabled" else "Notification permission not granted")
+    }
+
+    fun requestScreenCapture() {
+        val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        captureLauncher.launch(manager.createScreenCaptureIntent())
+    }
+
+    fun startSelectedProfile(profile: AutomationProfile?) {
+        if (profile == null) {
+            toast(context, "पहले एक profile चुनें")
+            return
+        }
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(profile.packageName)
+        if (profile.packageName.isBlank() || launchIntent == null) {
+            toast(context, "App नहीं मिला। Package name और installation जाँचें।")
+            return
+        }
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(launchIntent)
+        activeId = profile.id
+        ProfileStore.setActive(context, profile.id)
+        toast(context, profile.name + " opened")
+    }
+
+    fun runSelectedActions(profile: AutomationProfile?) {
+        if (profile == null || profile.actions.isEmpty()) {
+            toast(context, "इस profile में पहले actions जोड़ें")
+            return
+        }
+        val service = OrbitAccessibilityService.instance
+        if (service == null) {
+            toast(context, "Me tab से Orbit AI Accessibility enable करें")
+            return
+        }
+        AutomationForegroundService.start(context)
+        if (service.runActions(profile.actions)) {
+            activeId = profile.id
+            ProfileStore.setActive(context, profile.id)
+            toast(context, "Action sequence started")
+        } else {
+            AutomationForegroundService.stop(context)
+            toast(context, "Action sequence शुरू नहीं हुई")
+        }
+    }
 
     val selectedProfile = profiles.firstOrNull { it.id == selectedId }
     val activeProfile = profiles.firstOrNull { it.id == activeId }
 
     val colors = lightColorScheme(
-        primary = Color(0xFF102D23),
+        primary = Color(0xFF123D2D),
         onPrimary = Color.White,
         secondary = Color(0xFFC8E94B),
-        onSecondary = Color(0xFF102D23),
+        onSecondary = Color(0xFF10271F),
         background = Color(0xFFF4F5ED),
         surface = Color.White,
         onSurface = Color(0xFF14271F),
@@ -142,14 +264,14 @@ private fun OrbitProfilesApp() {
                     title = {
                         Column {
                             Text("Orbit AI", fontWeight = FontWeight.Bold)
-                            Text("App automation profiles", style = MaterialTheme.typography.labelSmall)
+                            Text("Automation studio", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 )
             },
             bottomBar = {
                 NavigationBar(containerColor = Color(0xFF102D23)) {
-                    listOf("Home", "Automations", "Start", "Me").forEach { item ->
+                    listOf("Home", "Apps", "Actions", "Me").forEach { item ->
                         NavigationBarItem(
                             selected = tab == item,
                             onClick = { tab = item },
@@ -170,82 +292,88 @@ private fun OrbitProfilesApp() {
                     modifier = Modifier.padding(padding),
                     selected = selectedProfile,
                     active = activeProfile,
-                    totalProfiles = profiles.size,
+                    profileCount = profiles.size,
                     accessibilityEnabled = accessibilityEnabled,
-                    onProfiles = { tab = "Automations" },
-                    onStart = {
-                        val profile = selectedProfile
-                        if (profile == null) {
-                            toast(context, "पहले एक profile चुनें")
-                        } else {
-                            launchProfile(context, profile) {
-                                activeId = profile.id
-                                ProfileStore.setActive(context, profile.id)
-                            }
-                        }
-                    },
+                    onApps = { tab = "Apps" },
+                    onStartApp = { startSelectedProfile(selectedProfile) },
+                    onRunActions = { runSelectedActions(selectedProfile) },
                     onStop = {
+                        OrbitAccessibilityService.instance?.stopActions()
+                        AutomationForegroundService.stop(context)
                         activeId = ""
                         ProfileStore.setActive(context, "")
-                        toast(context, "Profile stopped")
-                    }
+                        toast(context, "Automation stopped")
+                    },
+                    onCapture = { requestScreenCapture() }
                 )
 
-                "Automations" -> ProfilesScreen(
+                "Apps" -> ProfilesScreen(
                     modifier = Modifier.padding(padding),
                     profiles = profiles,
                     selectedId = selectedId,
                     activeId = activeId,
                     onAdd = { editing = null; editorOpen = true },
-                    onSelect = { profile ->
-                        selectedId = profile.id
-                        ProfileStore.setSelected(context, profile.id)
+                    onSelect = { p ->
+                        selectedId = p.id
+                        ProfileStore.setSelected(context, p.id)
                     },
-                    onEdit = { profile -> editing = profile; editorOpen = true },
-                    onDelete = { profile ->
-                        profiles.remove(profile)
+                    onEdit = { p -> editing = p; editorOpen = true },
+                    onDelete = { p ->
+                        profiles.remove(p)
                         ProfileStore.save(context, profiles)
-                        if (selectedId == profile.id) {
+                        if (selectedId == p.id) {
                             selectedId = ""
                             ProfileStore.setSelected(context, "")
                         }
-                        if (activeId == profile.id) {
+                        if (activeId == p.id) {
                             activeId = ""
                             ProfileStore.setActive(context, "")
                         }
                     }
                 )
 
-                "Start" -> StartScreen(
+                "Actions" -> ActionBuilderScreen(
                     modifier = Modifier.padding(padding),
                     profile = selectedProfile,
-                    active = selectedProfile?.id == activeId,
-                    onStart = {
-                        selectedProfile?.let { profile ->
-                            launchProfile(context, profile) {
-                                activeId = profile.id
-                                ProfileStore.setActive(context, profile.id)
-                            }
-                        } ?: toast(context, "पहले एक profile चुनें")
+                    onSelectProfile = { tab = "Apps" },
+                    onSaveActions = { updated ->
+                        val index = profiles.indexOfFirst { it.id == updated.id }
+                        if (index >= 0) {
+                            profiles[index] = updated
+                            ProfileStore.save(context, profiles)
+                        }
                     },
+                    onRun = { runSelectedActions(selectedProfile) },
                     onStop = {
+                        OrbitAccessibilityService.instance?.stopActions()
+                        AutomationForegroundService.stop(context)
                         activeId = ""
                         ProfileStore.setActive(context, "")
-                        toast(context, "Profile stopped")
+                        toast(context, "Automation stopped")
                     }
                 )
 
                 else -> SettingsScreen(
                     modifier = Modifier.padding(padding),
-                    enabled = accessibilityEnabled,
-                    lastPackage = foregroundPackage,
-                    onOpenSettings = {
+                    accessibilityEnabled = accessibilityEnabled,
+                    foregroundPackage = foregroundPackage,
+                    latestOcr = latestOcr,
+                    onOpenAccessibility = {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },
                     onRefresh = {
                         accessibilityEnabled = isOrbitAccessibilityEnabled(context)
                         foregroundPackage = ProfileStore.lastPackage(context)
-                    }
+                        latestOcr = ProfileStore.ocrText(context)
+                    },
+                    onRequestNotifications = {
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            toast(context, "Notification runtime permission is not needed on this Android version")
+                        }
+                    },
+                    onCapture = { requestScreenCapture() }
                 )
             }
         }
@@ -257,17 +385,11 @@ private fun OrbitProfilesApp() {
                 onSave = { name, packageName, notes ->
                     val old = editing
                     if (old == null) {
-                        profiles.add(
-                            AutomationProfile(name = name, packageName = packageName, notes = notes)
-                        )
+                        profiles.add(AutomationProfile(name = name, packageName = packageName, notes = notes))
                     } else {
                         val index = profiles.indexOfFirst { it.id == old.id }
                         if (index >= 0) {
-                            profiles[index] = old.copy(
-                                name = name,
-                                packageName = packageName,
-                                notes = notes
-                            )
+                            profiles[index] = old.copy(name = name, packageName = packageName, notes = notes)
                         }
                     }
                     ProfileStore.save(context, profiles)
@@ -282,26 +404,6 @@ private fun OrbitProfilesApp() {
     }
 }
 
-private fun launchProfile(
-    context: Context,
-    profile: AutomationProfile,
-    onLaunched: () -> Unit
-) {
-    if (profile.packageName.isBlank()) {
-        toast(context, "Profile में Android package name जोड़ें")
-        return
-    }
-    val launchIntent = context.packageManager.getLaunchIntentForPackage(profile.packageName)
-    if (launchIntent == null) {
-        toast(context, "App नहीं मिला। Package name और installation जाँचें।")
-        return
-    }
-    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    context.startActivity(launchIntent)
-    onLaunched()
-    toast(context, profile.name + " opened")
-}
-
 private fun toast(context: Context, message: String) {
     Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 }
@@ -311,11 +413,13 @@ private fun HomeScreen(
     modifier: Modifier,
     selected: AutomationProfile?,
     active: AutomationProfile?,
-    totalProfiles: Int,
+    profileCount: Int,
     accessibilityEnabled: Boolean,
-    onProfiles: () -> Unit,
-    onStart: () -> Unit,
-    onStop: () -> Unit
+    onApps: () -> Unit,
+    onStartApp: () -> Unit,
+    onRunActions: () -> Unit,
+    onStop: () -> Unit,
+    onCapture: () -> Unit
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(16.dp),
@@ -326,27 +430,28 @@ private fun HomeScreen(
             Text("Your personal automation workspace")
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF174A35))) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF123D2D))) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("ORBIT AI", color = Color(0xFFC8E94B), style = MaterialTheme.typography.labelMedium)
-                    Text("Automate apps with separate profiles", color = Color.White, style = MaterialTheme.typography.headlineSmall)
-                    Text("Keep settings independent for every app.", color = Color.White)
+                    Text("ORBIT AI STUDIO", color = Color(0xFFC8E94B), style = MaterialTheme.typography.labelMedium)
+                    Text("Build a flow for every app", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                    Text("Choose an app, add actions, preview permissions and run your sequence.", color = Color.White)
                     Button(
-                        onClick = onProfiles,
+                        onClick = onApps,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC8E94B))
-                    ) { Text("Manage profiles", color = Color(0xFF102D23)) }
+                    ) { Text("Manage app profiles", color = Color(0xFF102D23)) }
                 }
             }
         }
         item {
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Selected automation", style = MaterialTheme.typography.titleMedium)
+                    Text("Selected app profile", style = MaterialTheme.typography.titleMedium)
                     Text(selected?.name ?: "No profile selected", style = MaterialTheme.typography.headlineSmall)
-                    Text(selected?.packageName ?: "Create a profile and enter its Android package name.")
-                    Text(totalProfiles.toString() + " profiles saved on this device")
-                    OutlinedButton(onClick = onProfiles, modifier = Modifier.fillMaxWidth()) {
-                        Text("View profiles")
+                    Text(selected?.packageName ?: "Create an app profile to get started.")
+                    Text("$profileCount profiles saved locally")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onStartApp, modifier = Modifier.weight(1f)) { Text("Open app") }
+                        OutlinedButton(onClick = onApps, modifier = Modifier.weight(1f)) { Text("Select app") }
                     }
                 }
             }
@@ -354,11 +459,23 @@ private fun HomeScreen(
         item {
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Controller", style = MaterialTheme.typography.titleMedium)
+                    Text("Automation controller", style = MaterialTheme.typography.titleMedium)
                     Text(if (active != null) "Active profile: " + active.name else "Status: Stopped")
+                    Text("Actions: " + (selected?.actions?.size ?: 0))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onStart, modifier = Modifier.weight(1f)) { Text("Start") }
+                        Button(onClick = onRunActions, modifier = Modifier.weight(1f)) { Text("Run actions") }
                         OutlinedButton(onClick = onStop, modifier = Modifier.weight(1f)) { Text("Stop") }
+                    }
+                }
+            }
+        }
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Screen capture & OCR", style = MaterialTheme.typography.titleMedium)
+                    Text("Android asks for screen-sharing approval every time you capture.")
+                    OutlinedButton(onClick = onCapture, modifier = Modifier.fillMaxWidth()) {
+                        Text("Capture screen and read text")
                     }
                 }
             }
@@ -368,7 +485,7 @@ private fun HomeScreen(
                 Column(Modifier.padding(16.dp)) {
                     Text("Phone setup", style = MaterialTheme.typography.titleMedium)
                     Text(if (accessibilityEnabled) "Accessibility: Enabled" else "Accessibility: Setup needed")
-                    Text("Wallet and payment features are not part of Orbit AI.")
+                    Text("Wallet and payment features are not included.")
                 }
             }
         }
@@ -393,8 +510,8 @@ private fun ProfilesScreen(
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
-                    Text("Automations", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text("Pick a profile. Each app keeps its own settings.")
+                    Text("App profiles", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text("Each app has its own action sequence.")
                 }
                 Button(onClick = onAdd) { Text("+ Add") }
             }
@@ -404,12 +521,12 @@ private fun ProfilesScreen(
                 Card {
                     Column(Modifier.padding(20.dp)) {
                         Text("No profiles yet", style = MaterialTheme.typography.titleLarge)
-                        Text("Add a profile for each app you want to manage.")
+                        Text("Add an app profile with its Android package name.")
                     }
                 }
             }
         }
-        items(profiles, key = { it.id }) { profile ->
+        itemsIndexed(profiles, key = { _, p -> p.id }) { _, profile ->
             Card(
                 border = if (profile.id == selectedId) BorderStroke(2.dp, Color(0xFF174A35)) else null
             ) {
@@ -426,7 +543,8 @@ private fun ProfilesScreen(
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
-                    Text(profile.packageName.ifBlank { "Package name not set" })
+                    Text(profile.packageName)
+                    Text(profile.actions.size.toString() + " actions saved")
                     if (profile.notes.isNotBlank()) Text(profile.notes)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(onClick = { onSelect(profile) }, modifier = Modifier.weight(1f)) {
@@ -442,65 +560,238 @@ private fun ProfilesScreen(
 }
 
 @Composable
-private fun StartScreen(
+private fun ActionBuilderScreen(
     modifier: Modifier,
     profile: AutomationProfile?,
-    active: Boolean,
-    onStart: () -> Unit,
+    onSelectProfile: () -> Unit,
+    onSaveActions: (AutomationProfile) -> Unit,
+    onRun: () -> Unit,
     onStop: () -> Unit
 ) {
-    Column(
-        modifier = modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    var actionType by remember(profile?.id) { mutableStateOf("Tap") }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var x by remember(profile?.id) { mutableStateOf("540") }
+    var y by remember(profile?.id) { mutableStateOf("1100") }
+    var endX by remember(profile?.id) { mutableStateOf("540") }
+    var endY by remember(profile?.id) { mutableStateOf("500") }
+    var duration by remember(profile?.id) { mutableStateOf("250") }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Start automation", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Card {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(profile?.name ?: "No profile selected", style = MaterialTheme.typography.titleLarge)
-                Text(profile?.packageName ?: "Choose a profile in Automations.")
-                Text(if (active) "Status: App launched / profile active" else "Status: Stopped")
-                Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Open selected app") }
-                OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) { Text("Stop profile") }
+        item {
+            Text("Action builder", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(profile?.name ?: "Select an app profile first")
+        }
+        if (profile == null) {
+            item {
+                Button(onClick = onSelectProfile) { Text("Choose app profile") }
+            }
+        } else {
+            item {
+                Card {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Add an action", style = MaterialTheme.typography.titleLarge)
+                        Box {
+                            OutlinedButton(onClick = { menuExpanded = true }) {
+                                Text("Action type: $actionType")
+                            }
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                listOf("Tap", "Swipe", "Wait", "Back", "Home").forEach { type ->
+                                    DropdownMenuItem(
+                                        text = { Text(type) },
+                                        onClick = { actionType = type; menuExpanded = false }
+                                    )
+                                }
+                            }
+                        }
+                        if (actionType == "Tap" || actionType == "Swipe") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                NumberField("X", x, { x = it }, Modifier.weight(1f))
+                                NumberField("Y", y, { y = it }, Modifier.weight(1f))
+                            }
+                        }
+                        if (actionType == "Swipe") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                NumberField("End X", endX, { endX = it }, Modifier.weight(1f))
+                                NumberField("End Y", endY, { endY = it }, Modifier.weight(1f))
+                            }
+                        }
+                        if (actionType == "Tap" || actionType == "Swipe" || actionType == "Wait") {
+                            NumberField("Duration (ms)", duration, { duration = it }, Modifier.fillMaxWidth())
+                        }
+                        Text(
+                            when (actionType) {
+                                "Tap" -> "Tap uses screen coordinates in pixels."
+                                "Swipe" -> "Swipe moves from X/Y to End X/End Y."
+                                "Wait" -> "Wait pauses the sequence for the chosen duration."
+                                "Back" -> "Performs Android system Back."
+                                else -> "Performs Android system Home."
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Button(
+                            onClick = {
+                                val action = ProfileAction(
+                                    type = actionType,
+                                    x = x.toIntOrNull() ?: 0,
+                                    y = y.toIntOrNull() ?: 0,
+                                    endX = endX.toIntOrNull() ?: 0,
+                                    endY = endY.toIntOrNull() ?: 0,
+                                    durationMs = (duration.toLongOrNull() ?: 250L).coerceIn(80L, 10000L)
+                                )
+                                onSaveActions(profile.copy(actions = profile.actions + action))
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Add to sequence") }
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Action sequence", style = MaterialTheme.typography.titleLarge)
+                    Text(profile.actions.size.toString() + " steps")
+                }
+            }
+            if (profile.actions.isEmpty()) {
+                item {
+                    Card {
+                        Text("No actions yet. Add Tap, Swipe, Wait, Back or Home.", Modifier.padding(16.dp))
+                    }
+                }
+            }
+            itemsIndexed(profile.actions, key = { _, a -> a.id }) { index, action ->
+                Card {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text((index + 1).toString() + ". " + action.type, fontWeight = FontWeight.Bold)
+                        Text(actionDescription(action), style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(
+                                enabled = index > 0,
+                                onClick = {
+                                    val list = profile.actions.toMutableList()
+                                    val item = list.removeAt(index)
+                                    list.add(index - 1, item)
+                                    onSaveActions(profile.copy(actions = list))
+                                }
+                            ) { Text("Up") }
+                            TextButton(
+                                enabled = index < profile.actions.lastIndex,
+                                onClick = {
+                                    val list = profile.actions.toMutableList()
+                                    val item = list.removeAt(index)
+                                    list.add(index + 1, item)
+                                    onSaveActions(profile.copy(actions = list))
+                                }
+                            ) { Text("Down") }
+                            Spacer(Modifier.weight(1f))
+                            TextButton(
+                                onClick = {
+                                    onSaveActions(profile.copy(actions = profile.actions.filterNot { it.id == action.id }))
+                                }
+                            ) { Text("Remove") }
+                        }
+                    }
+                }
+            }
+            item {
+                Button(onClick = onRun, enabled = profile.actions.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                    Text("Run selected sequence")
+                }
+                OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) {
+                    Text("Stop sequence")
+                }
             }
         }
-        Text(
-            "इस build में Start चुना हुआ app खोलता है। Accessibility event monitoring permission मिलने पर अलग से काम करेगी। Automated tap/swipe sequences अगले module में जोड़े जाएँगे।"
-        )
     }
+}
+
+@Composable
+private fun NumberField(label: String, value: String, onValueChange: (String) -> Unit, modifier: Modifier) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValueChange(it.filter(Char::isDigit).take(6)) },
+        label = { Text(label) },
+        modifier = modifier,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+    )
+}
+
+private fun actionDescription(action: ProfileAction): String = when (action.type) {
+    "Tap" -> "X " + action.x + " • Y " + action.y + " • " + action.durationMs + " ms"
+    "Swipe" -> "From " + action.x + "," + action.y + " to " + action.endX + "," + action.endY + " • " + action.durationMs + " ms"
+    "Wait" -> "Pause " + action.durationMs + " ms"
+    else -> "Android system " + action.type
 }
 
 @Composable
 private fun SettingsScreen(
     modifier: Modifier,
-    enabled: Boolean,
-    lastPackage: String,
-    onOpenSettings: () -> Unit,
-    onRefresh: () -> Unit
+    accessibilityEnabled: Boolean,
+    foregroundPackage: String,
+    latestOcr: String,
+    onOpenAccessibility: () -> Unit,
+    onRefresh: () -> Unit,
+    onRequestNotifications: () -> Unit,
+    onCapture: () -> Unit
 ) {
-    Column(
-        modifier = modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Me & Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Accessibility service", style = MaterialTheme.typography.titleMedium)
-                Text(if (enabled) "Enabled" else "Not enabled")
-                Button(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
-                    Text("Open Accessibility Settings")
-                }
-                OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
-                    Text("Refresh status")
+        item {
+            Text("Me & permissions", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        }
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Accessibility Service", style = MaterialTheme.typography.titleMedium)
+                    Text(if (accessibilityEnabled) "Enabled" else "Setup needed")
+                    Text("Used for user-configured Tap, Swipe, Back, Home and the floating Orbit button.")
+                    Button(onClick = onOpenAccessibility, modifier = Modifier.fillMaxWidth()) {
+                        Text("Open Accessibility Settings")
+                    }
                 }
             }
         }
-        Card {
-            Column(Modifier.padding(16.dp)) {
-                Text("Last detected foreground app")
-                Text(lastPackage.ifBlank { "No event recorded yet" })
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Screen capture and OCR", style = MaterialTheme.typography.titleMedium)
+                    Text("Every capture requires Android's screen-sharing consent. OCR stays on this phone.")
+                    Button(onClick = onCapture, modifier = Modifier.fillMaxWidth()) {
+                        Text("Request screen capture")
+                    }
+                    OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
+                        Text("Refresh latest OCR")
+                    }
+                    Text(latestOcr.ifBlank { "No OCR result yet" }, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
-        Text("Orbit AI • Profiles stored on this phone • No wallet • No payment system")
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Foreground app monitor", style = MaterialTheme.typography.titleMedium)
+                    Text(foregroundPackage.ifBlank { "No app event recorded yet" })
+                    OutlinedButton(onClick = onRefresh) { Text("Refresh status") }
+                }
+            }
+        }
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Notifications", style = MaterialTheme.typography.titleMedium)
+                    Text("Allow the persistent notification used while an automation sequence is running.")
+                    OutlinedButton(onClick = onRequestNotifications) { Text("Request notification permission") }
+                }
+            }
+        }
+        item {
+            Text("Orbit AI • Profiles and OCR results are stored locally • No wallet • No payment system")
+        }
     }
 }
 
@@ -513,9 +804,7 @@ private fun ProfileEditorDialog(
     var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
     var packageName by remember(existing) { mutableStateOf(existing?.packageName ?: "") }
     var notes by remember(existing) { mutableStateOf(existing?.notes ?: "") }
-    val packageValid = packageName.matches(
-        Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
-    )
+    val packageValid = packageName.matches(Regex("""[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+"""))
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -543,9 +832,9 @@ private fun ProfileEditorDialog(
 }
 
 private fun isOrbitAccessibilityEnabled(context: Context): Boolean {
-    val enabledServices = Settings.Secure.getString(
+    val enabledServices = android.provider.Settings.Secure.getString(
         context.contentResolver,
-        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
     ) ?: return false
     val expected = android.content.ComponentName(
         context,
