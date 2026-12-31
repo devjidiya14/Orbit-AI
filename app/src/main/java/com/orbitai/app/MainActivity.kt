@@ -167,7 +167,9 @@ private fun OrbitApp() {
     }
     var selectedId by remember { mutableStateOf(ProfileStore.selected(context)) }
     var activeId by remember { mutableStateOf(ProfileStore.active(context)) }
-    var tab by remember { mutableStateOf("Home") }
+    var tab by remember { mutableStateOf("HOME") }
+    var showActionBuilder by remember { mutableStateOf(false) }
+    var darkTheme by remember { mutableStateOf(context.getSharedPreferences("orbit_ui", Context.MODE_PRIVATE).getBoolean("dark_theme", false)) }
     var editorOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AutomationProfile?>(null) }
     var accessibilityEnabled by remember { mutableStateOf(isOrbitAccessibilityEnabled(context)) }
@@ -245,56 +247,118 @@ private fun OrbitApp() {
     val selectedProfile = profiles.firstOrNull { it.id == selectedId }
     val activeProfile = profiles.firstOrNull { it.id == activeId }
 
-    val colors = lightColorScheme(
-        primary = Color(0xFF123D2D),
-        onPrimary = Color.White,
-        secondary = Color(0xFFC8E94B),
-        onSecondary = Color(0xFF10271F),
-        background = Color(0xFFF4F5ED),
-        surface = Color.White,
-        onSurface = Color(0xFF14271F),
-        onBackground = Color(0xFF14271F)
-    )
+    val colors = if (darkTheme) {
+        darkColorScheme(
+            primary = Color(0xFFF45A0B),
+            onPrimary = Color.White,
+            secondary = Color(0xFFFFB38C),
+            background = Color(0xFF1D1A16),
+            surface = Color(0xFF24201B),
+            onSurface = Color(0xFFF1E9DF),
+            onSurfaceVariant = Color(0xFFAA9F93),
+            onBackground = Color(0xFFF1E9DF),
+            outline = Color(0xFF3D362E)
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFFF45A0B),
+            onPrimary = Color.White,
+            secondary = Color(0xFFFFD6C2),
+            background = Color(0xFFF6F1E7),
+            surface = Color(0xFFFFFDF8),
+            onSurface = Color(0xFF241A12),
+            onSurfaceVariant = Color(0xFF7D7165),
+            onBackground = Color(0xFF241A12),
+            outline = Color(0xFFE9E0D0)
+        )
+    }
 
     MaterialTheme(colorScheme = colors) {
         Scaffold(
             containerColor = colors.background,
             topBar = {
                 TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = colors.surface,
+                        titleContentColor = colors.onSurface
+                    ),
                     title = {
                         Column {
                             Text("Orbit AI", fontWeight = FontWeight.Bold)
-                            Text("Automation studio", style = MaterialTheme.typography.labelSmall)
+                            Text("Automation workspace", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                         }
+                    },
+                    actions = {
+                        TextButton(onClick = {
+                            darkTheme = !darkTheme
+                            context.getSharedPreferences("orbit_ui", Context.MODE_PRIVATE)
+                                .edit().putBoolean("dark_theme", darkTheme).apply()
+                        }) {
+                            Text(if (darkTheme) "Light" else "Theme")
+                        }
+                        TextButton(onClick = {
+                            ProfileStore.save(context, profiles)
+                            toast(context, "Orbit AI settings saved")
+                        }) { Text("Save") }
                     }
                 )
             },
             bottomBar = {
-                NavigationBar(containerColor = Color(0xFF102D23)) {
-                    listOf("Home", "Apps", "Actions", "Me").forEach { item ->
+                NavigationBar(
+                    containerColor = colors.surface,
+                    contentColor = colors.onSurface,
+                    tonalElevation = 8.dp
+                ) {
+                    listOf("HOME", "Automation", "Start", "Profile", "Mobile Pair").forEach { item ->
                         NavigationBarItem(
                             selected = tab == item,
-                            onClick = { tab = item },
+                            onClick = {
+                                tab = item
+                                if (item != "Automation") showActionBuilder = false
+                            },
                             icon = {
                                 Text(
-                                    item.take(1),
-                                    color = if (tab == item) Color(0xFFC8E94B) else Color.White
+                                    when (item) {
+                                        "HOME" -> "⌂"
+                                        "Automation" -> "▦"
+                                        "Start" -> "▶"
+                                        "Profile" -> "●"
+                                        else -> "↔"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (tab == item) colors.primary else colors.onSurfaceVariant
                                 )
                             },
-                            label = { Text(item, color = Color.White) }
+                            label = {
+                                Text(
+                                    if (item == "Mobile Pair") "Mobile Pair" else item,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = colors.primary,
+                                selectedTextColor = colors.primary,
+                                indicatorColor = colors.primary.copy(alpha = 0.12f),
+                                unselectedIconColor = colors.onSurfaceVariant,
+                                unselectedTextColor = colors.onSurfaceVariant
+                            )
                         )
                     }
                 }
             }
         ) { padding ->
             when (tab) {
-                "Home" -> HomeScreen(
+                "HOME" -> HomeScreen(
                     modifier = Modifier.padding(padding),
                     selected = selectedProfile,
                     active = activeProfile,
                     profileCount = profiles.size,
                     accessibilityEnabled = accessibilityEnabled,
-                    onApps = { tab = "Apps" },
+                    onApps = {
+                        tab = "Automation"
+                        showActionBuilder = false
+                    },
                     onStartApp = { startSelectedProfile(selectedProfile) },
                     onRunActions = { runSelectedActions(selectedProfile) },
                     onStop = {
@@ -307,42 +371,66 @@ private fun OrbitApp() {
                     onCapture = { requestScreenCapture() }
                 )
 
-                "Apps" -> ProfilesScreen(
-                    modifier = Modifier.padding(padding),
-                    profiles = profiles,
-                    selectedId = selectedId,
-                    activeId = activeId,
-                    onAdd = { editing = null; editorOpen = true },
-                    onSelect = { p ->
-                        selectedId = p.id
-                        ProfileStore.setSelected(context, p.id)
-                    },
-                    onEdit = { p -> editing = p; editorOpen = true },
-                    onDelete = { p ->
-                        profiles.remove(p)
-                        ProfileStore.save(context, profiles)
-                        if (selectedId == p.id) {
-                            selectedId = ""
-                            ProfileStore.setSelected(context, "")
-                        }
-                        if (activeId == p.id) {
-                            activeId = ""
-                            ProfileStore.setActive(context, "")
-                        }
+                "Automation" -> {
+                    if (showActionBuilder) {
+                        ActionBuilderScreen(
+                            modifier = Modifier.padding(padding),
+                            profile = selectedProfile,
+                            onSelectProfile = { showActionBuilder = false },
+                            onSaveActions = { updated ->
+                                val index = profiles.indexOfFirst { it.id == updated.id }
+                                if (index >= 0) {
+                                    profiles[index] = updated
+                                    ProfileStore.save(context, profiles)
+                                }
+                            },
+                            onRun = { runSelectedActions(selectedProfile) },
+                            onStop = {
+                                OrbitAccessibilityService.instance?.stopActions()
+                                AutomationForegroundService.stop(context)
+                                activeId = ""
+                                ProfileStore.setActive(context, "")
+                                toast(context, "Automation stopped")
+                            }
+                        )
+                    } else {
+                        ProfilesScreen(
+                            modifier = Modifier.padding(padding),
+                            profiles = profiles,
+                            selectedId = selectedId,
+                            activeId = activeId,
+                            onAdd = { editing = null; editorOpen = true },
+                            onSelect = { p ->
+                                selectedId = p.id
+                                ProfileStore.setSelected(context, p.id)
+                            },
+                            onEdit = { p -> editing = p; editorOpen = true },
+                            onDelete = { p ->
+                                profiles.remove(p)
+                                ProfileStore.save(context, profiles)
+                                if (selectedId == p.id) {
+                                    selectedId = ""
+                                    ProfileStore.setSelected(context, "")
+                                }
+                                if (activeId == p.id) {
+                                    activeId = ""
+                                    ProfileStore.setActive(context, "")
+                                }
+                            },
+                            onConfigureActions = { p ->
+                                selectedId = p.id
+                                ProfileStore.setSelected(context, p.id)
+                                showActionBuilder = true
+                            }
+                        )
                     }
-                )
+                }
 
-                "Actions" -> ActionBuilderScreen(
+                "Start" -> StartControlScreen(
                     modifier = Modifier.padding(padding),
                     profile = selectedProfile,
-                    onSelectProfile = { tab = "Apps" },
-                    onSaveActions = { updated ->
-                        val index = profiles.indexOfFirst { it.id == updated.id }
-                        if (index >= 0) {
-                            profiles[index] = updated
-                            ProfileStore.save(context, profiles)
-                        }
-                    },
+                    active = selectedProfile?.id == activeId,
+                    onOpenApp = { startSelectedProfile(selectedProfile) },
                     onRun = { runSelectedActions(selectedProfile) },
                     onStop = {
                         OrbitAccessibilityService.instance?.stopActions()
@@ -353,7 +441,7 @@ private fun OrbitApp() {
                     }
                 )
 
-                else -> SettingsScreen(
+                "Profile" -> SettingsScreen(
                     modifier = Modifier.padding(padding),
                     accessibilityEnabled = accessibilityEnabled,
                     foregroundPackage = foregroundPackage,
@@ -374,6 +462,10 @@ private fun OrbitApp() {
                         }
                     },
                     onCapture = { requestScreenCapture() }
+                )
+
+                "Mobile Pair" -> MobilePairScreen(
+                    modifier = Modifier.padding(padding)
                 )
             }
         }
@@ -430,15 +522,15 @@ private fun HomeScreen(
             Text("Your personal automation workspace")
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF123D2D))) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF45A0B))) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("ORBIT AI STUDIO", color = Color(0xFFC8E94B), style = MaterialTheme.typography.labelMedium)
+                    Text("ORBIT AI STUDIO", color = Color(0xFFFFD6C2), style = MaterialTheme.typography.labelMedium)
                     Text("Build a flow for every app", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                     Text("Choose an app, add actions, preview permissions and run your sequence.", color = Color.White)
                     Button(
                         onClick = onApps,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC8E94B))
-                    ) { Text("Manage app profiles", color = Color(0xFF102D23)) }
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD6C2))
+                    ) { Text("Manage app profiles", color = Color(0xFFF45A0B)) }
                 }
             }
         }
@@ -501,7 +593,8 @@ private fun ProfilesScreen(
     onAdd: () -> Unit,
     onSelect: (AutomationProfile) -> Unit,
     onEdit: (AutomationProfile) -> Unit,
-    onDelete: (AutomationProfile) -> Unit
+    onDelete: (AutomationProfile) -> Unit,
+    onConfigureActions: (AutomationProfile) -> Unit
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(16.dp),
@@ -528,7 +621,7 @@ private fun ProfilesScreen(
         }
         itemsIndexed(profiles, key = { _, p -> p.id }) { _, profile ->
             Card(
-                border = if (profile.id == selectedId) BorderStroke(2.dp, Color(0xFF174A35)) else null
+                border = if (profile.id == selectedId) BorderStroke(2.dp, Color(0xFFF45A0B)) else null
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -539,7 +632,7 @@ private fun ProfilesScreen(
                                 profile.id == selectedId -> "SELECTED"
                                 else -> "PROFILE"
                             },
-                            color = Color(0xFF47752E),
+                            color = Color(0xFFF45A0B),
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
@@ -550,7 +643,10 @@ private fun ProfilesScreen(
                         Button(onClick = { onSelect(profile) }, modifier = Modifier.weight(1f)) {
                             Text(if (profile.id == selectedId) "Selected" else "Select")
                         }
-                        OutlinedButton(onClick = { onEdit(profile) }) { Text("Edit") }
+                        OutlinedButton(onClick = { onConfigureActions(profile) }) { Text("Actions") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { onEdit(profile) }, modifier = Modifier.weight(1f)) { Text("Edit") }
                         TextButton(onClick = { onDelete(profile) }) { Text("Delete") }
                     }
                 }
@@ -829,6 +925,56 @@ private fun ProfileEditorDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+@Composable
+private fun StartControlScreen(
+    modifier: Modifier,
+    profile: AutomationProfile?,
+    active: Boolean,
+    onOpenApp: () -> Unit,
+    onRun: () -> Unit,
+    onStop: () -> Unit
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text("Start", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Review the selected app, then run its saved action sequence.")
+        }
+        item {
+            Card {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Selected profile", style = MaterialTheme.typography.titleMedium)
+                    Text(profile?.name ?: "No profile selected", style = MaterialTheme.typography.headlineSmall)
+                    Text(profile?.packageName ?: "Go to Automation and select an app profile.")
+                    Text("Saved actions: ${profile?.actions?.size ?: 0}")
+                    Text(if (active) "Status: Running" else "Status: Stopped")
+                    Button(onClick = onOpenApp, enabled = profile != null, modifier = Modifier.fillMaxWidth()) {
+                        Text("Open selected app")
+                    }
+                    Button(
+                        onClick = onRun,
+                        enabled = profile != null && profile.actions.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Start action sequence") }
+                    OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) {
+                        Text("Stop")
+                    }
+                }
+            }
+        }
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("How it works", style = MaterialTheme.typography.titleMedium)
+                    Text("1. Open the selected app. 2. Confirm its screen is ready. 3. Start the saved sequence. 4. Stop any time.")
+                }
+            }
+        }
+    }
 }
 
 private fun isOrbitAccessibilityEnabled(context: Context): Boolean {

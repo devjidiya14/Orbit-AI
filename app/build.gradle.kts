@@ -12,22 +12,18 @@ android {
         applicationId = "com.orbitai.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 4
+        versionName = "1.3"
     }
 
-    buildFeatures {
-        compose = true
-    }
+    buildFeatures { compose = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {
@@ -35,8 +31,11 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-
-    // On-device OCR: Latin + Devanagari.
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+
+    // QR scanning via Google Play services; no CAMERA permission is required by the app.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // Generate the host phone's pairing QR.
+    implementation("com.google.zxing:core:3.6.0")
 }
