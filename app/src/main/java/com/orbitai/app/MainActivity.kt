@@ -14,7 +14,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
@@ -39,6 +42,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -209,7 +213,7 @@ private fun OrbitApp() {
     var activeId by remember { mutableStateOf(ProfileStore.active(context)) }
     var tab by remember { mutableStateOf("HOME") }
     var showActionBuilder by remember { mutableStateOf(false) }
-    var darkTheme by remember { mutableStateOf(context.getSharedPreferences("orbit_ui", Context.MODE_PRIVATE).getBoolean("dark_theme", false)) }
+    var darkTheme by remember { mutableStateOf(context.getSharedPreferences("orbit_ui", Context.MODE_PRIVATE).getBoolean("dark_theme", true)) }
     var editorOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AutomationProfile?>(null) }
     var accessibilityEnabled by remember { mutableStateOf(isOrbitAccessibilityEnabled(context)) }
@@ -295,35 +299,69 @@ private fun OrbitApp() {
 
     val colors = if (darkTheme) {
         darkColorScheme(
-            primary = Color(0xFFB9E63D), onPrimary = Color(0xFF082A21),
-            secondary = Color(0xFFD0E8A0), background = Color(0xFF101A16),
-            surface = Color(0xFF1B2922), onSurface = Color(0xFFF1F5EE),
-            onSurfaceVariant = Color(0xFFB3C0B8), onBackground = Color(0xFFF1F5EE),
-            outline = Color(0xFF3C5146)
+            primary = Color(0xFFFF6B35),
+            onPrimary = Color(0xFF17191B),
+            secondary = Color(0xFFC7D96A),
+            onSecondary = Color(0xFF17191B),
+            background = Color(0xFF101214),
+            surface = Color(0xFF1B1F22),
+            surfaceVariant = Color(0xFF262B2F),
+            onSurface = Color(0xFFF1F3F2),
+            onSurfaceVariant = Color(0xFFA7B0B3),
+            onBackground = Color(0xFFF1F3F2),
+            outline = Color(0xFF3B4449),
+            error = Color(0xFFFF6B6B)
         )
     } else {
         lightColorScheme(
-            primary = Color(0xFF082A21), onPrimary = Color.White,
-            secondary = Color(0xFFB9E63D), background = Color(0xFFF5F7F1),
-            surface = Color.White, onSurface = Color(0xFF14251E),
-            onSurfaceVariant = Color(0xFF68776F), onBackground = Color(0xFF14251E),
-            outline = Color(0xFFE1E8DF)
+            primary = Color(0xFFED642F),
+            onPrimary = Color.White,
+            secondary = Color(0xFF879B35),
+            background = Color(0xFFF1F2EF),
+            surface = Color(0xFFFFFFFF),
+            surfaceVariant = Color(0xFFE7EAE6),
+            onSurface = Color(0xFF171D1F),
+            onSurfaceVariant = Color(0xFF687175),
+            onBackground = Color(0xFF171D1F),
+            outline = Color(0xFFD8DEDA),
+            error = Color(0xFFB3261E)
         )
     }
 
-    MaterialTheme(colorScheme = colors) {
+    val orbitShapes = Shapes(
+        extraSmall = RoundedCornerShape(9.dp),
+        small = RoundedCornerShape(13.dp),
+        medium = RoundedCornerShape(18.dp),
+        large = RoundedCornerShape(23.dp),
+        extraLarge = RoundedCornerShape(28.dp)
+    )
+
+    MaterialTheme(colorScheme = colors, shapes = orbitShapes) {
         Scaffold(
             containerColor = colors.background,
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colors.surface,
+                        containerColor = colors.background,
                         titleContentColor = colors.onSurface
                     ),
                     title = {
-                        Column {
-                            Text("Orbit AI", fontWeight = FontWeight.Bold)
-                            Text("Automation workspace", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF262C30),
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("O", color = Color(0xFFFF6B35), fontWeight = FontWeight.ExtraBold,
+                                        style = MaterialTheme.typography.titleLarge)
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text("Orbit AI", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                                Text("SMART AUTOMATION", style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant, letterSpacing = 1.2.sp)
+                            }
                         }
                     },
                     actions = {
@@ -342,41 +380,70 @@ private fun OrbitApp() {
                 )
             },
             bottomBar = {
-                NavigationBar(containerColor = Color(0xFF082A21), contentColor = Color(0xFFB9E63D), tonalElevation = 8.dp) {
-                    listOf("HOME", "Automation", "Start", "Profile", "Mobile Pair").forEach { item ->
-                        val selected = tab == item
-                        val navIcon = when (item) {
-                            "HOME" -> Icons.Filled.Home
-                            "Automation" -> Icons.Filled.Apps
-                            "Start" -> Icons.Filled.PlayArrow
-                            "Profile" -> Icons.Filled.Person
-                            else -> Icons.Filled.PhoneAndroid
-                        }
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                tab = item
-                                if (item != "Automation") showActionBuilder = false
-                                if (item == "Profile") {
-                                    accessibilityEnabled = isOrbitAccessibilityEnabled(context)
-                                    notificationEnabled = isNotificationAccessEnabled(context)
-                                    cloneManagerInstalled = isPackageInstalled(context, MULTI_SPACE_PACKAGE)
-                                }
-                            },
-                            icon = {
-                                Icon(navIcon, contentDescription = item, modifier = Modifier.size(25.dp),
-                                    tint = if (selected) Color(0xFFB9E63D) else Color(0xFFB9C8C1))
-                            },
-                            label = { Text(item, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                                color = if (selected) Color(0xFFB9E63D) else Color(0xFFB9C8C1)) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color(0xFFB9E63D),
-                                selectedTextColor = Color(0xFFB9E63D),
-                                indicatorColor = Color(0xFF294333),
-                                unselectedIconColor = Color(0xFFB9C8C1),
-                                unselectedTextColor = Color(0xFFB9C8C1)
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                    shape = RoundedCornerShape(25.dp),
+                    color = Color(0xFF171C1F),
+                    border = BorderStroke(1.dp, Color(0xFF30383C)),
+                    shadowElevation = 13.dp
+                ) {
+                    NavigationBar(
+                        containerColor = Color.Transparent,
+                        contentColor = Color(0xFFF1F3F2),
+                        tonalElevation = 0.dp,
+                        windowInsets = NavigationBarDefaults.windowInsets
+                    ) {
+                        listOf("HOME", "Automation", "Start", "Profile", "Mobile Pair").forEach { item ->
+                            val selected = tab == item
+                            val navIcon = when (item) {
+                                "HOME" -> Icons.Filled.Home
+                                "Automation" -> Icons.Filled.Apps
+                                "Start" -> Icons.Filled.PlayArrow
+                                "Profile" -> Icons.Filled.Person
+                                else -> Icons.Filled.PhoneAndroid
+                            }
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    tab = item
+                                    if (item != "Automation") showActionBuilder = false
+                                    if (item == "Profile") {
+                                        accessibilityEnabled = isOrbitAccessibilityEnabled(context)
+                                        notificationEnabled = isNotificationAccessEnabled(context)
+                                        cloneManagerInstalled = isPackageInstalled(context, MULTI_SPACE_PACKAGE)
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        navIcon,
+                                        contentDescription = item,
+                                        modifier = Modifier.size(if (selected) 25.dp else 23.dp),
+                                        tint = if (selected) Color(0xFFFF7A45) else Color(0xFFAAB3B5)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        when (item) {
+                                            "HOME" -> "Home"
+                                            "Automation" -> "Automations"
+                                            "Start" -> "Start"
+                                            "Profile" -> "Profile"
+                                            else -> "Mobile Pair"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        color = if (selected) Color(0xFFFF8A5B) else Color(0xFFAAB3B5)
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = Color(0xFFFF7A45),
+                                    selectedTextColor = Color(0xFFFF8A5B),
+                                    indicatorColor = Color(0xFF3A2923),
+                                    unselectedIconColor = Color(0xFFAAB3B5),
+                                    unselectedTextColor = Color(0xFFAAB3B5)
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -494,8 +561,18 @@ private fun OrbitApp() {
                     accessibilityEnabled = accessibilityEnabled,
                     notificationEnabled = notificationEnabled,
                     cloneManagerInstalled = cloneManagerInstalled,
+                    foregroundPackage = foregroundPackage,
+                    latestOcr = latestOcr,
                     onEditAccount = { showAccountDialog = true },
                     onPhoneSetup = { tab = "HOME" },
+                    onOpenAccessibility = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                    onCapture = { requestScreenCapture() },
+                    onRefreshDevice = {
+                        accessibilityEnabled = isOrbitAccessibilityEnabled(context)
+                        notificationEnabled = isNotificationAccessEnabled(context)
+                        foregroundPackage = ProfileStore.lastPackage(context)
+                        latestOcr = ProfileStore.ocrText(context)
+                    },
                     onCloneIntegration = { openMultiSpace(context) },
                     onNotifications = {
                         if (Build.VERSION.SDK_INT >= 33) {
@@ -608,13 +685,23 @@ private fun HomeScreen(
             Text("Your simple mobile automation workspace", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF082A21))) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("ORBIT AI", color = Color(0xFFB9E63D), style = MaterialTheme.typography.labelLarge)
-                    Text("One place for your app automations", color = Color.White, style = MaterialTheme.typography.headlineSmall)
-                    Text("Create separate profiles, choose actions and run them when ready.", color = Color(0xFFE3EEE7))
-                    Button(onClick = onApps, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB9E63D))) {
-                        Text("Open Automation", color = Color(0xFF082A21))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF202629)),
+                border = BorderStroke(1.dp, Color(0xFF414A4F))
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("ORBIT AI  /  CONTROL CENTER", color = Color(0xFFFF8554),
+                        style = MaterialTheme.typography.labelMedium, letterSpacing = 1.1.sp)
+                    Text("Automation, under control.", color = Color(0xFFF1F3F2),
+                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("Manage apps, build action flows and run them from one simple workspace.",
+                        color = Color(0xFFB5BEC0))
+                    Button(
+                        onClick = onApps,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B35)),
+                        shape = RoundedCornerShape(15.dp)
+                    ) {
+                        Text("Explore automations", color = Color(0xFF17191B), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -624,7 +711,7 @@ private fun HomeScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Finish Set-up", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("$setupCount / 2", color = if (setupComplete) Color(0xFF43824D) else MaterialTheme.colorScheme.primary)
+                        Text("$setupCount / 2", color = if (setupComplete) Color(0xFFC7D96A) else MaterialTheme.colorScheme.primary)
                     }
                     Text(if (setupComplete) "Required permissions are ready." else "Complete required permissions before running actions.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -679,7 +766,7 @@ private fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(if (cloneManagerInstalled) "Ready" else "Not installed",
-                            color = if (cloneManagerInstalled) Color(0xFF43824D) else MaterialTheme.colorScheme.onSurfaceVariant)
+                            color = if (cloneManagerInstalled) Color(0xFFC7D96A) else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text("Open a supported clone manager installed on this phone. Clone creation remains inside that app.")
                     Button(onClick = onOpenCloneManager, modifier = Modifier.fillMaxWidth(), enabled = cloneManagerInstalled) {
@@ -703,7 +790,7 @@ private fun SetupPermissionRow(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(if (done) "✓" else if (optional) "○" else "!",
             style = MaterialTheme.typography.titleLarge,
-            color = if (done) Color(0xFF43824D) else MaterialTheme.colorScheme.primary)
+            color = if (done) Color(0xFFC7D96A) else MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -749,7 +836,7 @@ private fun ProfilesScreen(
         }
         itemsIndexed(profiles, key = { _, p -> p.id }) { _, profile ->
             Card(
-                border = if (profile.id == selectedId) BorderStroke(2.dp, Color(0xFFF45A0B)) else null
+                border = if (profile.id == selectedId) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -760,7 +847,7 @@ private fun ProfilesScreen(
                                 profile.id == selectedId -> "SELECTED"
                                 else -> "PROFILE"
                             },
-                            color = Color(0xFFF45A0B),
+                            color = Color(0xFFFF6B35),
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
@@ -1025,8 +1112,13 @@ private fun ProfileAccountScreen(
     accessibilityEnabled: Boolean,
     notificationEnabled: Boolean,
     cloneManagerInstalled: Boolean,
+    foregroundPackage: String,
+    latestOcr: String,
     onEditAccount: () -> Unit,
     onPhoneSetup: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onCapture: () -> Unit,
+    onRefreshDevice: () -> Unit,
     onCloneIntegration: () -> Unit,
     onNotifications: () -> Unit,
     onHelp: () -> Unit,
@@ -1049,10 +1141,10 @@ private fun ProfileAccountScreen(
             Card {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                    Surface(Modifier.size(76.dp), shape = MaterialTheme.shapes.large, color = Color(0xFF082A21)) {
+                    Surface(Modifier.size(70.dp), shape = RoundedCornerShape(22.dp), color = Color(0xFF252B2F)) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(name.trim().split(" ").take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("").ifBlank { "OA" },
-                                color = Color(0xFFB9E63D), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                color = Color(0xFFC7D96A), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         }
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1090,6 +1182,50 @@ private fun ProfileAccountScreen(
                     AccountSettingRow("Contact us", "Website and support", Icons.Filled.MailOutline, onHelp)
                     HorizontalDivider()
                     AccountSettingRow("Send feedback", "Share feedback", Icons.Filled.HelpOutline, onHelp)
+                }
+            }
+        }
+        item {
+            Text("DEVICE & AUTOMATION", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.1.sp)
+            Card {
+                Column {
+                    AccountSettingRow(
+                        "Accessibility service",
+                        if (accessibilityEnabled) "Enabled" else "Setup required",
+                        Icons.Filled.Settings,
+                        onOpenAccessibility
+                    )
+                    HorizontalDivider()
+                    AccountSettingRow(
+                        "Screen capture & OCR",
+                        if (latestOcr.isBlank()) "Ready when requested" else "Latest result available",
+                        Icons.Filled.Devices,
+                        onCapture
+                    )
+                    HorizontalDivider()
+                    AccountSettingRow(
+                        "Foreground app",
+                        foregroundPackage.ifBlank { "No app event recorded" },
+                        Icons.Filled.Apps,
+                        onRefreshDevice
+                    )
+                    HorizontalDivider()
+                    AccountSettingRow(
+                        "Refresh device status",
+                        "Update permissions and OCR status",
+                        Icons.Filled.Settings,
+                        onRefreshDevice
+                    )
+                }
+            }
+            if (latestOcr.isNotBlank()) {
+                Card {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Latest OCR result", fontWeight = FontWeight.SemiBold)
+                        Text(latestOcr, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
