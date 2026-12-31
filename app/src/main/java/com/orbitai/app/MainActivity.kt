@@ -19,13 +19,32 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.MailOutline
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -151,6 +170,27 @@ private object ProfileStore {
             .getString("last_ocr_text", "") ?: ""
 }
 
+private object AccountStore {
+    private const val PREFS = "orbit_account"
+    fun name(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("name", "Guest User") ?: "Guest User"
+    fun email(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("email", "") ?: ""
+    fun phone(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("phone", "") ?: ""
+    fun save(context: Context, name: String, email: String, phone: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("name", name).putString("email", email).putString("phone", phone).apply()
+    }
+}
+private const val MULTI_SPACE_PACKAGE = "com.ludashi.dualspace"
+private fun isPackageInstalled(context: Context, packageName: String): Boolean =
+    try { context.packageManager.getApplicationInfo(packageName, 0); true } catch (_: Exception) { false }
+private fun isNotificationAccessEnabled(context: Context): Boolean =
+    Build.VERSION.SDK_INT < 33 || NotificationManagerCompat.from(context).areNotificationsEnabled()
+private fun openMultiSpace(context: Context) {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(MULTI_SPACE_PACKAGE)
+    if (launchIntent == null) toast(context, "Multi Space installed nahi hai.")
+    else context.startActivity(launchIntent)
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -173,6 +213,11 @@ private fun OrbitApp() {
     var editorOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AutomationProfile?>(null) }
     var accessibilityEnabled by remember { mutableStateOf(isOrbitAccessibilityEnabled(context)) }
+    var notificationEnabled by remember { mutableStateOf(isNotificationAccessEnabled(context)) }
+    var cloneManagerInstalled by remember { mutableStateOf(isPackageInstalled(context, MULTI_SPACE_PACKAGE)) }
+    var showAccountDialog by remember { mutableStateOf(false) }
+    var showHistoryDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
     var foregroundPackage by remember { mutableStateOf(ProfileStore.lastPackage(context)) }
     var latestOcr by remember { mutableStateOf(ProfileStore.ocrText(context)) }
 
@@ -198,6 +243,7 @@ private fun OrbitApp() {
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        notificationEnabled = granted || Build.VERSION.SDK_INT < 33
         toast(context, if (granted) "Notifications enabled" else "Notification permission not granted")
     }
 
@@ -249,27 +295,19 @@ private fun OrbitApp() {
 
     val colors = if (darkTheme) {
         darkColorScheme(
-            primary = Color(0xFFF45A0B),
-            onPrimary = Color.White,
-            secondary = Color(0xFFFFB38C),
-            background = Color(0xFF1D1A16),
-            surface = Color(0xFF24201B),
-            onSurface = Color(0xFFF1E9DF),
-            onSurfaceVariant = Color(0xFFAA9F93),
-            onBackground = Color(0xFFF1E9DF),
-            outline = Color(0xFF3D362E)
+            primary = Color(0xFFB9E63D), onPrimary = Color(0xFF082A21),
+            secondary = Color(0xFFD0E8A0), background = Color(0xFF101A16),
+            surface = Color(0xFF1B2922), onSurface = Color(0xFFF1F5EE),
+            onSurfaceVariant = Color(0xFFB3C0B8), onBackground = Color(0xFFF1F5EE),
+            outline = Color(0xFF3C5146)
         )
     } else {
         lightColorScheme(
-            primary = Color(0xFFF45A0B),
-            onPrimary = Color.White,
-            secondary = Color(0xFFFFD6C2),
-            background = Color(0xFFF6F1E7),
-            surface = Color(0xFFFFFDF8),
-            onSurface = Color(0xFF241A12),
-            onSurfaceVariant = Color(0xFF7D7165),
-            onBackground = Color(0xFF241A12),
-            outline = Color(0xFFE9E0D0)
+            primary = Color(0xFF082A21), onPrimary = Color.White,
+            secondary = Color(0xFFB9E63D), background = Color(0xFFF5F7F1),
+            surface = Color.White, onSurface = Color(0xFF14251E),
+            onSurfaceVariant = Color(0xFF68776F), onBackground = Color(0xFF14251E),
+            outline = Color(0xFFE1E8DF)
         )
     }
 
@@ -289,59 +327,54 @@ private fun OrbitApp() {
                         }
                     },
                     actions = {
-                        TextButton(onClick = {
+                        IconButton(onClick = {
                             darkTheme = !darkTheme
                             context.getSharedPreferences("orbit_ui", Context.MODE_PRIVATE)
                                 .edit().putBoolean("dark_theme", darkTheme).apply()
                         }) {
-                            Text(if (darkTheme) "Light" else "Theme")
+                            Icon(
+                                imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                contentDescription = if (darkTheme) "Light mode" else "Dark mode",
+                                tint = colors.onSurface
+                            )
                         }
-                        TextButton(onClick = {
-                            ProfileStore.save(context, profiles)
-                            toast(context, "Orbit AI settings saved")
-                        }) { Text("Save") }
                     }
                 )
             },
             bottomBar = {
-                NavigationBar(
-                    containerColor = colors.surface,
-                    contentColor = colors.onSurface,
-                    tonalElevation = 8.dp
-                ) {
+                NavigationBar(containerColor = Color(0xFF082A21), contentColor = Color(0xFFB9E63D), tonalElevation = 8.dp) {
                     listOf("HOME", "Automation", "Start", "Profile", "Mobile Pair").forEach { item ->
+                        val selected = tab == item
+                        val navIcon = when (item) {
+                            "HOME" -> Icons.Filled.Home
+                            "Automation" -> Icons.Filled.Apps
+                            "Start" -> Icons.Filled.PlayArrow
+                            "Profile" -> Icons.Filled.Person
+                            else -> Icons.Filled.PhoneAndroid
+                        }
                         NavigationBarItem(
-                            selected = tab == item,
+                            selected = selected,
                             onClick = {
                                 tab = item
                                 if (item != "Automation") showActionBuilder = false
+                                if (item == "Profile") {
+                                    accessibilityEnabled = isOrbitAccessibilityEnabled(context)
+                                    notificationEnabled = isNotificationAccessEnabled(context)
+                                    cloneManagerInstalled = isPackageInstalled(context, MULTI_SPACE_PACKAGE)
+                                }
                             },
                             icon = {
-                                Text(
-                                    when (item) {
-                                        "HOME" -> "⌂"
-                                        "Automation" -> "▦"
-                                        "Start" -> "▶"
-                                        "Profile" -> "●"
-                                        else -> "↔"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (tab == item) colors.primary else colors.onSurfaceVariant
-                                )
+                                Icon(navIcon, contentDescription = item, modifier = Modifier.size(25.dp),
+                                    tint = if (selected) Color(0xFFB9E63D) else Color(0xFFB9C8C1))
                             },
-                            label = {
-                                Text(
-                                    if (item == "Mobile Pair") "Mobile Pair" else item,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1
-                                )
-                            },
+                            label = { Text(item, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                color = if (selected) Color(0xFFB9E63D) else Color(0xFFB9C8C1)) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = colors.primary,
-                                selectedTextColor = colors.primary,
-                                indicatorColor = colors.primary.copy(alpha = 0.12f),
-                                unselectedIconColor = colors.onSurfaceVariant,
-                                unselectedTextColor = colors.onSurfaceVariant
+                                selectedIconColor = Color(0xFFB9E63D),
+                                selectedTextColor = Color(0xFFB9E63D),
+                                indicatorColor = Color(0xFF294333),
+                                unselectedIconColor = Color(0xFFB9C8C1),
+                                unselectedTextColor = Color(0xFFB9C8C1)
                             )
                         )
                     }
@@ -355,6 +388,19 @@ private fun OrbitApp() {
                     active = activeProfile,
                     profileCount = profiles.size,
                     accessibilityEnabled = accessibilityEnabled,
+                    notificationEnabled = notificationEnabled,
+                    cloneManagerInstalled = cloneManagerInstalled,
+                    onOpenAccessibility = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                    onRequestNotifications = {
+                        if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else { notificationEnabled = true; toast(context, "Notification permission not required on this Android version") }
+                    },
+                    onOpenCloneManager = { openMultiSpace(context) },
+                    onRefreshSetup = {
+                        accessibilityEnabled = isOrbitAccessibilityEnabled(context)
+                        notificationEnabled = isNotificationAccessEnabled(context)
+                        cloneManagerInstalled = isPackageInstalled(context, MULTI_SPACE_PACKAGE)
+                    },
                     onApps = {
                         tab = "Automation"
                         showActionBuilder = false
@@ -430,6 +476,8 @@ private fun OrbitApp() {
                     modifier = Modifier.padding(padding),
                     profile = selectedProfile,
                     active = selectedProfile?.id == activeId,
+                    canRun = accessibilityEnabled && notificationEnabled,
+                    onFinishSetup = { tab = "HOME" },
                     onOpenApp = { startSelectedProfile(selectedProfile) },
                     onRun = { runSelectedActions(selectedProfile) },
                     onStop = {
@@ -441,27 +489,30 @@ private fun OrbitApp() {
                     }
                 )
 
-                "Profile" -> SettingsScreen(
+                "Profile" -> ProfileAccountScreen(
                     modifier = Modifier.padding(padding),
                     accessibilityEnabled = accessibilityEnabled,
-                    foregroundPackage = foregroundPackage,
-                    latestOcr = latestOcr,
-                    onOpenAccessibility = {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    },
-                    onRefresh = {
-                        accessibilityEnabled = isOrbitAccessibilityEnabled(context)
-                        foregroundPackage = ProfileStore.lastPackage(context)
-                        latestOcr = ProfileStore.ocrText(context)
-                    },
-                    onRequestNotifications = {
+                    notificationEnabled = notificationEnabled,
+                    cloneManagerInstalled = cloneManagerInstalled,
+                    onEditAccount = { showAccountDialog = true },
+                    onPhoneSetup = { tab = "HOME" },
+                    onCloneIntegration = { openMultiSpace(context) },
+                    onNotifications = {
                         if (Build.VERSION.SDK_INT >= 33) {
                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            toast(context, "Notification runtime permission is not needed on this Android version")
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                            } catch (_: Exception) {
+                                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse("package:" + context.packageName)))
+                            }
                         }
                     },
-                    onCapture = { requestScreenCapture() }
+                    onHelp = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://cliporbit-studio.in/"))) },
+                    onHistory = { showHistoryDialog = true },
+                    onAbout = { showAboutDialog = true }
                 )
 
                 "Mobile Pair" -> MobilePairScreen(
@@ -493,6 +544,36 @@ private fun OrbitApp() {
                 }
             )
         }
+
+        if (showAccountDialog) {
+            AccountEditDialog(
+                initialName = AccountStore.name(context),
+                initialEmail = AccountStore.email(context),
+                initialPhone = AccountStore.phone(context),
+                onDismiss = { showAccountDialog = false },
+                onSave = { name, email, phone ->
+                    AccountStore.save(context, name, email, phone)
+                    showAccountDialog = false
+                    toast(context, "Local profile saved")
+                }
+            )
+        }
+        if (showHistoryDialog) {
+            AlertDialog(
+                onDismissRequest = { showHistoryDialog = false },
+                title = { Text("Automation history") },
+                text = { Text("Abhi koi history entry nahi hai. Detailed action history next update mein add hogi.") },
+                confirmButton = { TextButton(onClick = { showHistoryDialog = false }) { Text("OK") } }
+            )
+        }
+        if (showAboutDialog) {
+            AlertDialog(
+                onDismissRequest = { showAboutDialog = false },
+                title = { Text("About Orbit AI") },
+                text = { Text("Orbit AI is a local Android automation workspace. Profile details and settings stay on this phone. Login and cloud sync are planned for a later version.") },
+                confirmButton = { TextButton(onClick = { showAboutDialog = false }) { Text("OK") } }
+            )
+        }
     }
 }
 
@@ -507,43 +588,68 @@ private fun HomeScreen(
     active: AutomationProfile?,
     profileCount: Int,
     accessibilityEnabled: Boolean,
+    notificationEnabled: Boolean,
+    cloneManagerInstalled: Boolean,
+    onOpenAccessibility: () -> Unit,
+    onRequestNotifications: () -> Unit,
+    onOpenCloneManager: () -> Unit,
+    onRefreshSetup: () -> Unit,
     onApps: () -> Unit,
     onStartApp: () -> Unit,
     onRunActions: () -> Unit,
     onStop: () -> Unit,
     onCapture: () -> Unit
 ) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    val setupComplete = accessibilityEnabled && notificationEnabled
+    val setupCount = listOf(accessibilityEnabled, notificationEnabled).count { it }
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Text("Namaste, Dev", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Your personal automation workspace")
+            Text("Welcome to Orbit AI", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Your simple mobile automation workspace", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF45A0B))) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF082A21))) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("ORBIT AI STUDIO", color = Color(0xFFFFD6C2), style = MaterialTheme.typography.labelMedium)
-                    Text("Build a flow for every app", color = Color.White, style = MaterialTheme.typography.headlineSmall)
-                    Text("Choose an app, add actions, preview permissions and run your sequence.", color = Color.White)
-                    Button(
-                        onClick = onApps,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD6C2))
-                    ) { Text("Manage app profiles", color = Color(0xFFF45A0B)) }
+                    Text("ORBIT AI", color = Color(0xFFB9E63D), style = MaterialTheme.typography.labelLarge)
+                    Text("One place for your app automations", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                    Text("Create separate profiles, choose actions and run them when ready.", color = Color(0xFFE3EEE7))
+                    Button(onClick = onApps, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB9E63D))) {
+                        Text("Open Automation", color = Color(0xFF082A21))
+                    }
+                }
+            }
+        }
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Finish Set-up", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("$setupCount / 2", color = if (setupComplete) Color(0xFF43824D) else MaterialTheme.colorScheme.primary)
+                    }
+                    Text(if (setupComplete) "Required permissions are ready." else "Complete required permissions before running actions.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SetupPermissionRow("Accessibility Service", "Tap, swipe, Back, Home and floating Orbit button",
+                        accessibilityEnabled, if (accessibilityEnabled) "Enabled" else "Enable", onOpenAccessibility)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                    SetupPermissionRow("Notifications", "Show the automation running notification",
+                        notificationEnabled, if (notificationEnabled) "Allowed" else "Allow", onRequestNotifications)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                    SetupPermissionRow("Screen capture & OCR", "Android asks for approval each time it is used",
+                        false, "Set up when used", onCapture, optional = true)
+                    OutlinedButton(onClick = onRefreshSetup, modifier = Modifier.fillMaxWidth()) { Text("Refresh setup status") }
                 }
             }
         }
         item {
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Selected app profile", style = MaterialTheme.typography.titleMedium)
-                    Text(selected?.name ?: "No profile selected", style = MaterialTheme.typography.headlineSmall)
-                    Text(selected?.packageName ?: "Create an app profile to get started.")
-                    Text("$profileCount profiles saved locally")
+                    Text("Selected automation", style = MaterialTheme.typography.titleMedium)
+                    Text(selected?.name ?: "No app selected", style = MaterialTheme.typography.headlineSmall)
+                    Text(selected?.packageName ?: "Add an app profile in Automation.")
+                    Text("$profileCount app profiles saved on this phone", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onStartApp, modifier = Modifier.weight(1f)) { Text("Open app") }
-                        OutlinedButton(onClick = onApps, modifier = Modifier.weight(1f)) { Text("Select app") }
+                        Button(onClick = onStartApp, modifier = Modifier.weight(1f), enabled = selected != null) { Text("Open app") }
+                        OutlinedButton(onClick = onApps, modifier = Modifier.weight(1f)) { Text("Choose app") }
                     }
                 }
             }
@@ -551,36 +657,58 @@ private fun HomeScreen(
         item {
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Automation controller", style = MaterialTheme.typography.titleMedium)
-                    Text(if (active != null) "Active profile: " + active.name else "Status: Stopped")
-                    Text("Actions: " + (selected?.actions?.size ?: 0))
+                    Text("Automation Status", style = MaterialTheme.typography.titleMedium)
+                    Text(if (active != null) "Active: " + active.name else "Not running")
+                    Text("Actions in selected profile: " + (selected?.actions?.size ?: 0))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onRunActions, modifier = Modifier.weight(1f)) { Text("Run actions") }
+                        Button(onClick = onRunActions, modifier = Modifier.weight(1f),
+                            enabled = setupComplete && selected != null && selected.actions.isNotEmpty()) { Text("Start") }
                         OutlinedButton(onClick = onStop, modifier = Modifier.weight(1f)) { Text("Stop") }
                     }
+                    if (!setupComplete) Text("Start karne se pehle Finish Set-up complete karein.", color = MaterialTheme.colorScheme.error)
                 }
             }
         }
         item {
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Screen capture & OCR", style = MaterialTheme.typography.titleMedium)
-                    Text("Android asks for screen-sharing approval every time you capture.")
-                    OutlinedButton(onClick = onCapture, modifier = Modifier.fillMaxWidth()) {
-                        Text("Capture screen and read text")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Clone App Integration", style = MaterialTheme.typography.titleMedium)
+                            Text(if (cloneManagerInstalled) "Multi Space detected" else "No supported clone manager detected",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(if (cloneManagerInstalled) "Ready" else "Not installed",
+                            color = if (cloneManagerInstalled) Color(0xFF43824D) else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("Open a supported clone manager installed on this phone. Clone creation remains inside that app.")
+                    Button(onClick = onOpenCloneManager, modifier = Modifier.fillMaxWidth(), enabled = cloneManagerInstalled) {
+                        Text("Open Multi Space")
                     }
                 }
             }
         }
-        item {
-            Card {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Phone setup", style = MaterialTheme.typography.titleMedium)
-                    Text(if (accessibilityEnabled) "Accessibility: Enabled" else "Accessibility: Setup needed")
-                    Text("Wallet and payment features are not included.")
-                }
-            }
+    }
+}
+
+@Composable
+private fun SetupPermissionRow(
+    title: String,
+    detail: String,
+    done: Boolean,
+    actionLabel: String,
+    onClick: () -> Unit,
+    optional: Boolean = false
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (done) "✓" else if (optional) "○" else "!",
+            style = MaterialTheme.typography.titleLarge,
+            color = if (done) Color(0xFF43824D) else MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        TextButton(onClick = onClick) { Text(actionLabel, maxLines = 1) }
     }
 }
 
@@ -892,6 +1020,154 @@ private fun SettingsScreen(
 }
 
 @Composable
+private fun ProfileAccountScreen(
+    modifier: Modifier,
+    accessibilityEnabled: Boolean,
+    notificationEnabled: Boolean,
+    cloneManagerInstalled: Boolean,
+    onEditAccount: () -> Unit,
+    onPhoneSetup: () -> Unit,
+    onCloneIntegration: () -> Unit,
+    onNotifications: () -> Unit,
+    onHelp: () -> Unit,
+    onHistory: () -> Unit,
+    onAbout: () -> Unit
+) {
+    val context = LocalContext.current
+    val name = AccountStore.name(context)
+    val email = AccountStore.email(context)
+    val phone = AccountStore.phone(context)
+    val memberSince = remember {
+        try {
+            val installed = context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime
+            java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(installed))
+        } catch (_: Exception) { "Local profile" }
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Card {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Surface(Modifier.size(76.dp), shape = MaterialTheme.shapes.large, color = Color(0xFF082A21)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(name.trim().split(" ").take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("").ifBlank { "OA" },
+                                color = Color(0xFFB9E63D), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        Text(email.ifBlank { "Email not connected" }, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(phone.ifBlank { "Mobile number not linked" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Local profile • Member since $memberSince", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(onClick = onEditAccount) { Text("Edit") }
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProfileShortcut(Icons.Filled.PhoneAndroid, "Device", Modifier.weight(1f), onPhoneSetup)
+                ProfileShortcut(Icons.Filled.History, "History", Modifier.weight(1f), onHistory)
+                ProfileShortcut(Icons.Filled.ContentCopy, "Clones", Modifier.weight(1f), onCloneIntegration)
+                ProfileShortcut(Icons.Filled.HelpOutline, "Help", Modifier.weight(1f), onHelp)
+            }
+        }
+        item {
+            Card {
+                Column {
+                    AccountSettingRow("Phone setup", if (accessibilityEnabled && notificationEnabled) "Ready" else "To do", Icons.Filled.PhoneAndroid, onPhoneSetup)
+                    HorizontalDivider()
+                    AccountSettingRow("Clone App Integration", if (cloneManagerInstalled) "Multi Space available" else "Not connected", Icons.Filled.ContentCopy, onCloneIntegration)
+                    HorizontalDivider()
+                    AccountSettingRow("Notifications", if (notificationEnabled) "On" else "Off", Icons.Filled.Notifications, onNotifications)
+                    HorizontalDivider()
+                    AccountSettingRow("Mobile number", phone.ifBlank { "Add number" }, Icons.Filled.PhoneAndroid, onEditAccount)
+                    HorizontalDivider()
+                    AccountSettingRow("Login / Sign up", "Coming soon", Icons.Filled.Person, onEditAccount)
+                    HorizontalDivider()
+                    AccountSettingRow("Contact us", "Website and support", Icons.Filled.MailOutline, onHelp)
+                    HorizontalDivider()
+                    AccountSettingRow("Send feedback", "Share feedback", Icons.Filled.HelpOutline, onHelp)
+                }
+            }
+        }
+        item {
+            Text("ABOUT", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Card { AccountSettingRow("About Orbit AI", "Version 1.3", Icons.Filled.Info, onAbout) }
+        }
+        item {
+            Text("Login and cloud sync will be added later. Details shown here are stored only on this phone. No wallet or payment section.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ProfileShortcut(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    Card(modifier = modifier, onClick = onClick) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(icon, contentDescription = title, tint = MaterialTheme.colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun AccountSettingRow(
+    title: String,
+    value: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    Surface(onClick = onClick, color = Color.Transparent) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(23.dp))
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(title, fontWeight = FontWeight.Medium)
+                Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Filled.ChevronRight, contentDescription = "Open $title", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun AccountEditDialog(
+    initialName: String,
+    initialEmail: String,
+    initialPhone: String,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var email by remember { mutableStateOf(initialEmail) }
+    var phone by remember { mutableStateOf(initialPhone) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit local profile") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email (optional)") }, singleLine = true)
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Mobile number (optional)") }, singleLine = true)
+                Text("Login and sign-up will be connected in a later version. These details are local only.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { Button(enabled = name.isNotBlank(), onClick = { onSave(name.trim(), email.trim(), phone.trim()) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
 private fun ProfileEditorDialog(
     existing: AutomationProfile?,
     onDismiss: () -> Unit,
@@ -932,36 +1208,33 @@ private fun StartControlScreen(
     modifier: Modifier,
     profile: AutomationProfile?,
     active: Boolean,
+    canRun: Boolean,
+    onFinishSetup: () -> Unit,
     onOpenApp: () -> Unit,
     onRun: () -> Unit,
     onStop: () -> Unit
 ) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text("Start", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Review the selected app, then run its saved action sequence.")
+            Text("Review the selected app, then run its saved sequence.")
         }
         item {
             Card {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Selected profile", style = MaterialTheme.typography.titleMedium)
                     Text(profile?.name ?: "No profile selected", style = MaterialTheme.typography.headlineSmall)
-                    Text(profile?.packageName ?: "Go to Automation and select an app profile.")
+                    Text(profile?.packageName ?: "Choose an app profile in Automation.")
                     Text("Saved actions: ${profile?.actions?.size ?: 0}")
                     Text(if (active) "Status: Running" else "Status: Stopped")
-                    Button(onClick = onOpenApp, enabled = profile != null, modifier = Modifier.fillMaxWidth()) {
-                        Text("Open selected app")
+                    Button(onClick = onOpenApp, enabled = profile != null, modifier = Modifier.fillMaxWidth()) { Text("Open selected app") }
+                    Button(onClick = onRun, enabled = canRun && profile != null && profile.actions.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                        Text("Start action sequence")
                     }
-                    Button(
-                        onClick = onRun,
-                        enabled = profile != null && profile.actions.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Start action sequence") }
-                    OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) {
-                        Text("Stop")
+                    OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) { Text("Stop") }
+                    if (!canRun) {
+                        Text("Finish Set-up mein Accessibility aur Notifications enable karein.", color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = onFinishSetup) { Text("Go to Finish Set-up") }
                     }
                 }
             }
@@ -970,7 +1243,7 @@ private fun StartControlScreen(
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("How it works", style = MaterialTheme.typography.titleMedium)
-                    Text("1. Open the selected app. 2. Confirm its screen is ready. 3. Start the saved sequence. 4. Stop any time.")
+                    Text("1. Choose an app profile. 2. Open the app. 3. Start its saved actions. 4. Stop whenever required.")
                 }
             }
         }
